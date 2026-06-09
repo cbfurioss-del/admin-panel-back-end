@@ -1,0 +1,219 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["referentialActions"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  SUPER_ADMIN
+  ADMIN
+  STAFF
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BANNED
+}
+
+enum ProductStatus {
+  ACTIVE
+  DRAFT
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  COMPLETED
+  CANCELLED
+}
+
+enum FileType {
+  IMAGE
+  VIDEO
+  OTHER
+}
+
+enum PermissionResource {
+  USER
+  PRODUCT
+  ORDER
+  FILE
+  ANALYTICS
+  AUDIT
+}
+
+enum PermissionAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  MANAGE
+}
+
+enum AnalyticsEventType {
+  USER_CREATED
+  USER_UPDATED
+  PRODUCT_CREATED
+  PRODUCT_UPDATED
+  ORDER_CREATED
+  ORDER_UPDATED
+  FILE_UPLOADED
+  ADMIN_LOGIN
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  SYSTEM_CHANGE
+}
+
+model User {
+  id            String      @id @default(uuid())
+  name          String
+  email         String      @unique
+  password      String
+  status        UserStatus  @default(ACTIVE)
+  roleId        String
+  role          Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  orders        Order[]
+  uploadedFiles FileAsset[]
+  eventLogs     EventLog[]  @relation("ActorEvents")
+  auditLogs     AuditLog[]  @relation("ActorAudits")
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([email])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  name        RoleName         @unique
+  description String?
+  users       User[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([createdAt])
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  resource    PermissionResource
+  action      PermissionAction
+  description String?
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+
+  @@unique([resource, action])
+  @@index([resource])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model Product {
+  id          String        @id @default(uuid())
+  name        String
+  description String?
+  price       Decimal       @db.Decimal(12, 2)
+  stock       Int           @default(0)
+  status      ProductStatus @default(DRAFT)
+  orderItems  OrderItem[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Order {
+  id          String        @id @default(uuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status      OrderStatus   @default(PENDING)
+  totalAmount Decimal       @db.Decimal(14, 2)
+  items       OrderItem[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id            String   @id @default(uuid())
+  orderId       String
+  productId     String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity      Int      @default(1)
+  unitPrice     Decimal  @db.Decimal(12, 2)
+  priceSnapshot Decimal  @db.Decimal(14, 2)
+  createdAt     DateTime @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([createdAt])
+}
+
+model FileAsset {
+  id           String   @id @default(uuid())
+  url          String
+  type         FileType @default(OTHER)
+  uploadedById String?
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([type])
+  @@index([createdAt])
+}
+
+model EventLog {
+  id         String            @id @default(uuid())
+  eventType  AnalyticsEventType
+  metadata   Json
+  actorId    String?
+  actor      User?             @relation("ActorEvents", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt  DateTime          @default(now())
+
+  @@index([eventType])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id         String      @id @default(uuid())
+  action     AuditAction
+  entityType String
+  entityId   String
+  before     Json?
+  after      Json?
+  actorId    String?
+  actor      User?       @relation("ActorAudits", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt  DateTime    @default(now())
+
+  @@index([entityType])
+  @@index([createdAt])
+}
